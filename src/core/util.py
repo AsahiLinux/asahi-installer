@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import re, logging, sys, os, stat, shutil, struct, subprocess, zlib, time, hashlib, lzma
+from contextlib import contextmanager
 from ctypes import *
 
 
@@ -114,10 +115,49 @@ class PBZX:
 class PackageInstaller:
     def __init__(self, progress_cb=None):
         self.progress_cb = progress_cb
+        self._progress_scope = None
 
-    def report_progress(self, fraction, rate=None):
+    def progress_size(self, paths=(), trees=()):
+        total = sum(self.pkg.getinfo(self.path(path)).file_size for path in paths)
+        infolist = self.pkg.infolist()
+        for tree in trees:
+            prefix = self.path(tree)
+            if not prefix.endswith("/"):
+                prefix += "/"
+            total += sum(
+                info.file_size
+                for info in infolist
+                if info.filename.startswith(prefix)
+                and not info.is_dir()
+                and not stat.S_ISLNK(info.external_attr >> 16)
+            )
+        return total
+
+    @contextmanager
+    def progress_scope(self, total):
+        previous = self._progress_scope
+        scope = {"total": total, "completed": 0}
+        self._progress_scope = scope
+        try:
+            yield
+            if self.progress_cb and total > 0:
+                self.progress_cb(1.0, None)
+        finally:
+            self._progress_scope = previous
+
+    def report_progress(self, fraction, rate=None, work_size=None, complete=False):
         if self.progress_cb:
-            self.progress_cb(fraction, rate)
+            if self._progress_scope is None or work_size is None:
+                self.progress_cb(fraction, rate)
+                return
+            total = self._progress_scope["total"]
+            if total <= 0:
+                return
+            completed = self._progress_scope["completed"]
+            overall = min(max((completed + fraction * work_size) / total, 0), 1)
+            self.progress_cb(overall, rate)
+            if complete:
+                self._progress_scope["completed"] = min(total, completed + work_size)
 
     def path(self, path):
         return path
@@ -137,7 +177,7 @@ class PackageInstaller:
             self.ucache.bytes_read = 0
         while True:
             if size is not None and size != 0:
-                self.report_progress(copied / size, bps)
+                self.report_progress(copied / size, bps, work_size=size)
             d = sfd.read(BLOCK)
             if not d:
                 break
@@ -147,7 +187,7 @@ class PackageInstaller:
                 bps = self.ucache.bytes_read / (time.time() - st)
 
         if size is not None:
-            self.report_progress(1.0)
+            self.report_progress(1.0, work_size=size, complete=True)
 
     def copy_recompress(self, src, path):
         # For BXDIFF50 stuff in OTA images
@@ -187,7 +227,7 @@ class PackageInstaller:
                 copied += len(inbuf)
                 if self.ucache:
                     bps = self.ucache.bytes_read / (time.time() - st)
-                self.report_progress(copied / size, bps)
+                self.report_progress(copied / size, bps, work_size=size)
                 while 1:
                     csize = lzfse.compression_encode_buffer(outbuf, len(outbuf), inbuf, len(inbuf), scratch, COMPRESSION_LZFSE)
                     if csize == 0:
@@ -228,7 +268,7 @@ class PackageInstaller:
         else:
             raise Exception("No checksum available")
 
-        self.report_progress(1.0)
+        self.report_progress(1.0, work_size=size, complete=True)
 
     def extract_file(self, src, dest, optional=False):
         src = self.path(src)

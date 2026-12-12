@@ -269,24 +269,26 @@ class StubInstaller(PackageInstaller):
         user_log.info("Setting up System volume...", extra={"op": "op.stub_system"})
         logging.info("Setting up System volume")
 
-        self.extract("usr/standalone/bootcaches.plist", self.osi.system)
-        shutil.copy("logo.icns", self.icon_path)
+        system_files = ("usr/standalone/bootcaches.plist", "PlatformSupport.plist")
+        with self.progress_scope(self.progress_size(paths=system_files)):
+            self.extract("usr/standalone/bootcaches.plist", self.osi.system)
+            shutil.copy("logo.icns", self.icon_path)
 
-        cs = os.path.join(self.osi.system, "System/Library/CoreServices")
-        os.makedirs(cs, exist_ok=True)
-        sysver["ProductUserVisibleVersion"] += " (stub)"
-        self.extract("PlatformSupport.plist", cs)
+            cs = os.path.join(self.osi.system, "System/Library/CoreServices")
+            os.makedirs(cs, exist_ok=True)
+            sysver["ProductUserVisibleVersion"] += " (stub)"
+            self.extract("PlatformSupport.plist", cs)
 
-        # Make the icon work
-        try:
-            logging.info(f"xattr -wx com.apple.FinderInfo .... {self.osi.system}")
-            subprocess.run(["xattr", "-wx", "com.apple.FinderInfo",
-                           "0000000000000000040000000000000000000000000000000000000000000000",
-                           self.osi.system], check=True)
-        except:
-            user_log.error("Failed to apply extended attributes, logo will not work.")
+            # Make the icon work
+            try:
+                logging.info(f"xattr -wx com.apple.FinderInfo .... {self.osi.system}")
+                subprocess.run(["xattr", "-wx", "com.apple.FinderInfo",
+                               "0000000000000000040000000000000000000000000000000000000000000000",
+                               self.osi.system], check=True)
+            except:
+                user_log.error("Failed to apply extended attributes, logo will not work.")
 
-        self.osi.set_volbootable(True)
+            self.osi.set_volbootable(True)
 
         user_log.info("Setting up Data volume...", extra={"op": "op.stub_data"})
         logging.info("Setting up Data volume")
@@ -296,29 +298,7 @@ class StubInstaller(PackageInstaller):
         user_log.info("Setting up Preboot volume...", extra={"op": "op.stub_preboot"})
         logging.info("Setting up Preboot volume")
 
-        os.makedirs(self.pb_vgid, exist_ok=True)
-
-        bless2 = self.bootcaches["bless2"]
-
-        restore_bundle = os.path.join(self.pb_vgid, bless2["RestoreBundlePath"])
-        os.makedirs(restore_bundle, exist_ok=True)
-        restore_manifest = os.path.join(restore_bundle, "BuildManifest.plist")
-        with open(restore_manifest, "wb") as fd:
-            plistlib.dump(self.manifest, fd)
-        self.copy_idata.append((restore_manifest, "BuildManifest.plist"))
-        self.extract("SystemVersion.plist", restore_bundle)
-        self.extract("RestoreVersion.plist", restore_bundle)
-        self.copy_idata.append((os.path.join(restore_bundle, "RestoreVersion.plist"),
-                                "RestoreVersion.plist"))
-        self.extract("usr/standalone/bootcaches.plist", restore_bundle)
-
-        self.extract_tree("BootabilityBundle/Restore/Bootability",
-                          os.path.join(restore_bundle, "Bootability"))
-        self.extract_file("BootabilityBundle/Restore/Firmware/Bootability.dmg.trustcache",
-                          os.path.join(restore_bundle, "Bootability/Bootability.trustcache"))
-
-        self.extract_tree(f"Firmware/Manifests/restore/{self.variant}/", restore_bundle)
-
+        preboot_manifest_paths = []
         copied = set()
         for key, val in identity["Manifest"].items():
             if key in ("BaseSystem", "OS", "Ap,SystemVolumeCanonicalMetadata",
@@ -329,21 +309,60 @@ class StubInstaller(PackageInstaller):
             path = val["Info"]["Path"]
             if path in copied:
                 continue
-            self.extract(path, restore_bundle)
-            if path.startswith("kernelcache."):
-                name = os.path.basename(path)
-                self.copy_idata.append((os.path.join(restore_bundle, name), name))
             copied.add(path)
+            preboot_manifest_paths.append(path)
 
+        preboot_trees = (
+            "BootabilityBundle/Restore/Bootability",
+            f"Firmware/Manifests/restore/{self.variant}/",
+        )
+        preboot_files = (
+            "SystemVersion.plist",
+            "RestoreVersion.plist",
+            "usr/standalone/bootcaches.plist",
+            "BootabilityBundle/Restore/Firmware/Bootability.dmg.trustcache",
+            *preboot_manifest_paths,
+        )
+        preboot_size = self.progress_size(paths=preboot_files, trees=preboot_trees)
 
-        self.copy_admin_users(cur_os)
+        with self.progress_scope(preboot_size):
+            os.makedirs(self.pb_vgid, exist_ok=True)
 
-        # This is a workaround for some screwiness in the macOS <12.0 bootability
-        # code, which ends up putting the apticket in the wrong volume...
-        sys_restore_bundle = os.path.join(self.osi.system, bless2["RestoreBundlePath"])
-        if os.path.lexists(sys_restore_bundle):
-            os.unlink(sys_restore_bundle)
-        os.symlink(restore_bundle, sys_restore_bundle)
+            bless2 = self.bootcaches["bless2"]
+
+            restore_bundle = os.path.join(self.pb_vgid, bless2["RestoreBundlePath"])
+            os.makedirs(restore_bundle, exist_ok=True)
+            restore_manifest = os.path.join(restore_bundle, "BuildManifest.plist")
+            with open(restore_manifest, "wb") as fd:
+                plistlib.dump(self.manifest, fd)
+            self.copy_idata.append((restore_manifest, "BuildManifest.plist"))
+            self.extract("SystemVersion.plist", restore_bundle)
+            self.extract("RestoreVersion.plist", restore_bundle)
+            self.copy_idata.append((os.path.join(restore_bundle, "RestoreVersion.plist"),
+                                    "RestoreVersion.plist"))
+            self.extract("usr/standalone/bootcaches.plist", restore_bundle)
+
+            self.extract_tree("BootabilityBundle/Restore/Bootability",
+                              os.path.join(restore_bundle, "Bootability"))
+            self.extract_file("BootabilityBundle/Restore/Firmware/Bootability.dmg.trustcache",
+                              os.path.join(restore_bundle, "Bootability/Bootability.trustcache"))
+
+            self.extract_tree(f"Firmware/Manifests/restore/{self.variant}/", restore_bundle)
+
+            for path in preboot_manifest_paths:
+                self.extract(path, restore_bundle)
+                if path.startswith("kernelcache."):
+                    name = os.path.basename(path)
+                    self.copy_idata.append((os.path.join(restore_bundle, name), name))
+
+            self.copy_admin_users(cur_os)
+
+            # This is a workaround for some screwiness in the macOS <12.0 bootability
+            # code, which ends up putting the apticket in the wrong volume...
+            sys_restore_bundle = os.path.join(self.osi.system, bless2["RestoreBundlePath"])
+            if os.path.lexists(sys_restore_bundle):
+                os.unlink(sys_restore_bundle)
+            os.symlink(restore_bundle, sys_restore_bundle)
 
         user_log.info("Setting up Recovery volume...", extra={"op": "op.stub_recovery"})
         logging.info("Setting up Recovery volume")

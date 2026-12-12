@@ -60,6 +60,7 @@ class Backend:
 
     def collect(self):
         self.core = core = InstallerCore(self.version, self.progress, self.verbose)
+        core.dutil.progress_cb = core.report_progress
         core.expert = self.expert
         self.blockers, self.warnings = [], []
         self.parts, self.views, self.infos = {}, {}, {}

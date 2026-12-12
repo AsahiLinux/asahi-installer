@@ -181,8 +181,8 @@ class Session:
         self.state_changed(False)
 
     def ui_percent(self, fraction):
-        if self.operation is not None:
-            self.operation = dict(self.operation, percent=None if fraction is None else round(min(max(fraction, 0), 1) * 100, 1))
+        if self.operation is not None and fraction is not None:
+            self.operation = dict(self.operation, percent=round(min(max(fraction, 0), 1) * 100, 1))
             self.state_changed(False)
 
     def ui_stage(self, stage):
@@ -229,8 +229,10 @@ class Session:
         self.post(self.set_future, fut, result, error)
 
     def progress_from_worker(self, fraction, rate):
+        if fraction is None:
+            return
         now = time.monotonic()
-        if fraction is not None and fraction < 1.0 and now - self.last_progress < 0.05:
+        if fraction < 1.0 and now - self.last_progress < 0.05:
             return
         self.last_progress = now
         self.post(self.ui_percent, fraction)
