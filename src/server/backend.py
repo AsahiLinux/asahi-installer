@@ -180,6 +180,9 @@ class Backend:
                 systemRecoveryVersion=f"{s.sros_ver} ({s.sros_build})", loginUser=s.login_user),
             blockers=self.blockers, warnings=self.warnings)
 
+    def gui_data(self):
+        return self.core.data.get("gui_data") or {}
+
     def template(self, edition):
         for t in self.core.available_oses():
             if edition_id(t) == edition:

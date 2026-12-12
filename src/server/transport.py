@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-import asyncio, base64, hashlib, mimetypes, os, struct
+import asyncio, base64, hashlib, json, mimetypes, os, struct
 from urllib.parse import unquote, urlsplit
 
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -131,9 +131,10 @@ class Request:
         self.path = unquote(urlsplit(target).path)
 
 class Transport:
-    def __init__(self, handler, ui_dir=None):
+    def __init__(self, handler, ui_dir=None, gui_data=None):
         self.handler = handler
         self.ui_dir = os.path.realpath(ui_dir) if ui_dir else None
+        self.gui_data = gui_data
         self.servers = []
         self.sockets = set()
         self.port = None
@@ -171,6 +172,8 @@ class Transport:
                 raise HttpError(403)
             if req.path == "/api/ws":
                 await self.websocket(req, reader, writer)
+            elif req.path == "/api/gui_data":
+                await self.gui_data_response(req, writer)
             else:
                 await self.static(req, writer)
         except HttpError as e:
@@ -248,6 +251,14 @@ class Transport:
             body = f.read()
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
         await self.respond(writer, 200, body, ctype, head=req.method == "HEAD")
+
+    async def gui_data_response(self, req, writer):
+        if req.method not in ("GET", "HEAD"):
+            raise HttpError(405)
+        if self.gui_data is None:
+            raise HttpError(404)
+        body = json.dumps(self.gui_data, separators=(",", ":")).encode("utf-8")
+        await self.respond(writer, 200, body, "application/json", head=req.method == "HEAD")
 
     async def respond(self, writer, status, body, ctype, headers=None, head=False):
         ws_hosts = " ".join(f"ws://{h}" for h in sorted(self.hosts))

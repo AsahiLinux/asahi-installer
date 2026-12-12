@@ -17,7 +17,7 @@ class InstallerGUI:
 
     async def run(self, backend, token):
         session = Session(backend, token, asyncio.get_running_loop(), self.MAX_AUTH_ATTEMPTS)
-        transport = Transport(session.handle_connection, "ui")
+        transport = Transport(session.handle_connection, "ui", backend.gui_data())
         try:
             await transport.start()
         except OSError as e:
