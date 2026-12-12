@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-import plistlib, subprocess, logging
+import plistlib, re, subprocess, logging, sys
 from dataclasses import dataclass
 
 from .exceptions import *
@@ -14,6 +14,7 @@ MIN_FREE_MARGIN = psize("500MB")
 
 # 2.5GB stub + 5GB OS + 0.5GB EFI = 8GB, round up to 10GB
 MIN_INSTALL_FREE = psize("10GB")
+PROGRESS_RE = re.compile(rb"(?<![\d.])(\d+(?:\.\d+)?)\s*%")
 
 @dataclass
 class Partition:
@@ -60,6 +61,41 @@ class DiskUtil:
     FREE_THRESHOLD = 16 * 1024 * 1024
     def __init__(self, verbose=False):
         self.verbose = verbose
+        self.progress_cb = None
+
+    def run_with_progress(self, args):
+        command = ["diskutil"] + list(args)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE)
+        pending = b""
+
+        def report(line):
+            matches = PROGRESS_RE.findall(line)
+            if matches:
+                percent = min(max(float(matches[-1]), 0), 100)
+                self.progress_cb(percent / 100, None)
+
+        with process:
+            while True:
+                chunk = process.stdout.read1(4096)
+                if not chunk:
+                    break
+                stdout = getattr(sys.stdout, "buffer", None)
+                if stdout is None:
+                    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+                    sys.stdout.write(chunk.decode(encoding, errors="replace"))
+                    sys.stdout.flush()
+                else:
+                    stdout.write(chunk)
+                    stdout.flush()
+                lines = re.split(rb"[\r\n]", pending + chunk)
+                pending = lines.pop()
+                for line in lines:
+                    report(line)
+            if pending:
+                report(pending)
+
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
 
     def action(self, *args, verbose=False):
         if verbose == 2:
@@ -74,6 +110,8 @@ class DiskUtil:
                                stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT)
             logging.debug(f"process output: {p.stdout}")
+        elif verbose == 2 and self.progress_cb:
+            self.run_with_progress(args)
         else:
             subprocess.run(["diskutil"] + list(args), check=True)
 
