@@ -25,8 +25,8 @@ class InstallerGUI:
             session.close()
             return None
         url = f"http://localhost:{transport.port}/#{token}"
-        p_progress(f"Installer interface: {url}")
-        p_message("Please do not close this terminal window while using the installer.")
+        p_message(f"Installer interface: {url}")
+        p_warning("Please do not close this terminal window while using the installer.")
         webbrowser.open(url)
         await session.done.wait()
         await transport.stop()
