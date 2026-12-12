@@ -161,6 +161,9 @@ class Backend:
             self.views[pid] = dict(
                 id=pid, kind=kind, label=label if kind == "other" else p.label, sizeMB=floor_mb(p.size),
                 maxMB=floor_mb(max_b), reason=reason if max_b == 0 else None, isCurrentSystem=current,
+                hasLargeOverhead=(
+                    self.infos[pid].has_large_overhead if pid in self.infos else False
+                ),
                 osLabels=[str(o) for o in (p.os or []) if o.version])
 
     def system(self):
@@ -270,8 +273,6 @@ class Backend:
             resize_to = macos_after = align_down(info.total - linux, PART_ALIGN)
             if info.has_large_overhead:
                 warnings.append(msg("plan.large_overhead"))
-            if view["isCurrentSystem"]:
-                warnings.append(msg("plan.resizing_current_system"))
             if core.expert and not info.frees_enough_for_install(resize_to):
                 warnings.append(msg("plan.too_little_freed_expert"))
         elif linux and kind == "free":
