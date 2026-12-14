@@ -1,14 +1,574 @@
-<!DOCTYPE html>
-<html>
-    <head>
-        <meta charset="utf-8">
-        <title>Asahi Graphical Installer</title>
-        <script src="app.js" defer></script>
-    </head>
-    <body>
-        <h1>Asahi Graphical Installer</h1>
-        <h2>Coming Soon(TM)</h2>
-        <p id="status">Connecting...</p>
-        <pre id="output"></pre>
-    </body>
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asahi Linux Setup</title>
+    <link rel="icon" href="assets/asahi-logomark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="src/app.js"></script>
+  </head>
+  <body>
+    <main
+      id="installer"
+      data-screen="welcome"
+      class="installer"
+      aria-labelledby="welcome-title"
+      hidden
+    >
+      <header class="titlebar">
+        <span class="titlebar-brand">
+          <img data-asset="mark" alt="" />
+          <span data-i18n="app.title"></span>
+        </span>
+        <span
+          id="connection-chip"
+          class="connection-chip"
+          role="status"
+          hidden
+        ></span>
+      </header>
+      <div id="screen">
+        <div id="welcome" class="split-body">
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="welcome-main">
+            <h1 id="welcome-title" tabindex="-1" data-i18n="welcome.title"></h1>
+            <div class="welcome-copy">
+              <p data-i18n="welcome.lead"></p>
+              <p data-i18n="welcome.body"></p>
+            </div>
+            <ul id="system-warnings" class="notices" hidden></ul>
+            <div class="device-info">
+              <p data-value="device"></p>
+              <button
+                class="text-button"
+                data-action="device"
+                data-i18n="device.details"
+              ></button>
+              <div class="version">
+                <span data-i18n="version"></span>
+                <button
+                  class="text-button"
+                  data-action="credits"
+                  data-i18n="credits"
+                ></button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section id="edition" class="window-body" hidden>
+          <div class="page-heading">
+            <h1 id="edition-title" tabindex="-1" data-i18n="edition.title"></h1>
+            <span class="step" data-i18n="wizard.step"></span>
+          </div>
+          <p class="intro" data-i18n="edition.intro"></p>
+          <p id="edition-status" class="field-error" role="status" hidden></p>
+          <div class="choice-layout">
+            <fieldset
+              id="editions"
+              class="option-list"
+              data-label="edition.options"
+            ></fieldset>
+            <figure class="desktop-preview">
+              <button class="desktop-image" data-action="preview">
+                <img id="desktop-image" alt="" />
+              </button>
+              <div class="no-desktop" hidden>
+                <span aria-hidden="true">&gt;_</span>
+                <p id="desktop-empty"></p>
+              </div>
+              <figcaption aria-live="polite">
+                <h2 id="edition-name"></h2>
+                <p id="edition-description"></p>
+                <button
+                  class="text-button"
+                  data-action="preview"
+                  data-i18n="preview.enlarge"
+                ></button>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+        <section id="storage" class="window-body" hidden>
+          <div class="page-heading">
+            <h1 id="storage-title" tabindex="-1" data-i18n="storage.title"></h1>
+            <span class="step" data-i18n="wizard.step"></span>
+          </div>
+          <p id="storage-status" class="intro" role="status" hidden></p>
+          <button
+            id="storage-retry"
+            class="button"
+            data-i18n="retry"
+            hidden
+          ></button>
+          <div id="storage-data" hidden>
+            <div class="drive-label">
+              <svg viewBox="0 0 24 22" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="14" rx="2" />
+                <path d="M2 12h20m-5 3h2m-6 0h1" />
+              </svg>
+              <span id="drive-name"></span>
+            </div>
+            <div
+              id="disk-map"
+              class="disk-map"
+              role="group"
+              data-label="storage.map"
+            ></div>
+            <div class="storage-chooser choice-layout">
+              <fieldset
+                id="destinations"
+                class="option-list"
+                data-label="storage.locations"
+              ></fieldset>
+              <section
+                class="storage-settings"
+                aria-labelledby="operation-title"
+              >
+                <h2 id="operation-title"></h2>
+                <label id="size-label" for="size" data-i18n="storage.size"></label>
+                <div class="size-control">
+                  <input
+                    id="size"
+                    type="number"
+                    step="1"
+                    required
+                    aria-describedby="size-limits size-error"
+                  />
+                  <span data-i18n="unit.gb"></span>
+                </div>
+                <p class="field-help" id="size-limits"></p>
+                <p class="field-error" id="size-error" role="alert" hidden></p>
+                <div id="split-preview" class="size-slider" hidden>
+                  <input
+                    id="size-slider"
+                    type="range"
+                    aria-labelledby="size-label"
+                    aria-describedby="size-limits"
+                  />
+                </div>
+                <p id="storage-effect" class="storage-effect"></p>
+                <ul
+                  id="plan-messages"
+                  class="notices"
+                  aria-live="polite"
+                  hidden
+                ></ul>
+                <div class="storage-name">
+                  <label for="name" data-i18n="storage.name"></label>
+                  <input
+                    id="name"
+                    type="text"
+                    required
+                    maxlength="40"
+                    autocomplete="off"
+                    aria-describedby="name-help name-error"
+                  />
+                  <p
+                    class="field-help"
+                    id="name-help"
+                    data-i18n="storage.nameHelp"
+                  ></p>
+                  <p
+                    class="field-error"
+                    id="name-error"
+                    role="alert"
+                    data-i18n="storage.nameError"
+                    hidden
+                  ></p>
+                </div>
+              </section>
+            </div>
+            <p
+              id="no-locations"
+              class="intro"
+              data-i18n="storage.none"
+              hidden
+            ></p>
+          </div>
+        </section>
+        <section id="review" class="window-body" hidden>
+          <div class="page-heading">
+            <h1 id="review-title" tabindex="-1" data-i18n="review.title"></h1>
+            <span class="step" data-i18n="wizard.step"></span>
+          </div>
+          <p class="intro" data-i18n="review.intro"></p>
+          <table class="review-table">
+            <tbody>
+              <tr>
+                <th scope="row" data-i18n="review.name"></th>
+                <td data-value="name"></td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="review.system"></th>
+                <td data-value="system"></td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="review.edition"></th>
+                <td data-value="edition"></td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="review.location"></th>
+                <td data-value="location"></td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="review.size"></th>
+                <td data-value="size"></td>
+              </tr>
+            </tbody>
+          </table>
+          <ul id="review-warnings" class="notices" hidden></ul>
+          <div class="power-note">
+            <svg viewBox="0 0 24 26" aria-hidden="true">
+              <path d="M8 2v7m8-7v7M6 8h12v5a6 6 0 0 1-12 0V8Zm6 11v6" />
+            </svg>
+            <span data-i18n="review.power"></span>
+          </div>
+          <p class="field-help review-auth" data-i18n="review.auth"></p>
+          <p id="start-error" class="field-error" role="alert" hidden></p>
+        </section>
+        <div id="progress" class="split-body" hidden>
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="progress-main">
+            <h1
+              id="progress-title"
+              tabindex="-1"
+              data-i18n="progress.title"
+            ></h1>
+            <p class="intro">
+              <span data-i18n="progress.power"></span>
+              <span
+                id="resize-warning"
+                data-i18n="progress.resize"
+                hidden
+              ></span>
+            </p>
+            <ol id="progress-stages" class="stage-list"></ol>
+            <div class="progress-stage">
+              <strong id="progress-label" role="status"></strong>
+              <span id="progress-value"></span>
+            </div>
+            <div id="progress-track" class="progress-track">
+              <progress
+                id="progress-bar"
+                max="100"
+                aria-labelledby="progress-label"
+              ></progress>
+              <span class="progress-indeterminate" aria-hidden="true"></span>
+            </div>
+            <p id="progress-step" class="progress-meta"></p>
+            <p id="progress-error" class="field-error" role="alert" hidden></p>
+            <details class="logs">
+              <summary data-i18n="progress.details"></summary>
+              <pre
+                id="progress-log"
+                class="log-view"
+                tabindex="0"
+                role="log"
+                aria-live="off"
+                data-label="progress.details"
+              ></pre>
+              <button
+                class="text-button"
+                data-action="copy-log"
+                data-i18n="log.copy"
+              ></button>
+            </details>
+            <div class="waiting-note">
+              <p data-i18n="progress.waiting"></p>
+              <button
+                class="text-button"
+                data-action="about"
+                data-i18n="about.title"
+              ></button>
+            </div>
+          </section>
+        </div>
+        <div id="auth" class="split-body" hidden>
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="auth-main">
+            <h1 id="auth-title" tabindex="-1" data-i18n="auth.title"></h1>
+            <p class="intro" data-i18n="auth.intro"></p>
+            <form id="auth-form" class="auth-form" novalidate>
+              <label for="auth-user" data-i18n="auth.user"></label>
+              <select id="auth-user" autocomplete="username"></select>
+              <label for="auth-password" data-i18n="auth.password"></label>
+              <div class="password-control">
+                <input
+                  id="auth-password"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  aria-describedby="auth-attempts auth-error"
+                />
+                <button
+                  id="auth-toggle"
+                  type="button"
+                  class="text-button"
+                  aria-pressed="false"
+                  data-i18n="auth.show"
+                ></button>
+              </div>
+              <p id="auth-attempts" class="field-help" role="status"></p>
+              <p id="auth-error" class="field-error" role="alert" hidden></p>
+              <div class="auth-actions">
+                <button
+                  id="auth-submit"
+                  type="submit"
+                  class="button primary"
+                  data-i18n="auth.submit"
+                ></button>
+              </div>
+            </form>
+          </section>
+        </div>
+        <div id="complete" class="split-body" hidden>
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="complete-main">
+            <h1
+              id="complete-title"
+              tabindex="-1"
+              data-i18n="complete.title"
+            ></h1>
+            <p class="intro" data-i18n="complete.intro"></p>
+            <ol class="finish-steps" role="list">
+              <li>
+                <strong data-i18n="complete.off"></strong>
+                <p data-i18n="complete.wait"></p>
+              </li>
+              <li>
+                <strong data-i18n="complete.hold"></strong>
+                <p data-i18n="complete.loading"></p>
+              </li>
+              <li>
+                <strong id="complete-selection"></strong>
+                <p data-i18n="complete.password"></p>
+              </li>
+            </ol>
+            <p class="photo-note" data-i18n="complete.photo"></p>
+            <details id="complete-technical" class="device-technical">
+              <summary data-i18n="complete.technical"></summary>
+              <dl class="device-details">
+                <dt data-i18n="complete.vgid"></dt>
+                <dd id="complete-vgid" dir="auto"></dd>
+                <dt data-i18n="complete.efi"></dt>
+                <dd id="complete-efi" dir="auto"></dd>
+              </dl>
+            </details>
+            <section class="telemetry" aria-labelledby="metrics-label">
+              <div class="telemetry-heading">
+                <p id="metrics-label" data-i18n="metrics.question"></p>
+                <button
+                  class="text-button"
+                  data-action="metrics"
+                  data-i18n="metrics.details"
+                ></button>
+              </div>
+              <div class="telemetry-controls">
+                <fieldset
+                  id="metrics-options"
+                  class="metrics-options"
+                  aria-labelledby="metrics-label"
+                  aria-describedby="metrics-hint"
+                >
+                  <label>
+                    <input type="radio" name="metrics" value="yes" required />
+                    <span class="button">
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="m3 8 3 3 7-7" />
+                      </svg>
+                      <span data-i18n="yes"></span>
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="metrics" value="no" required />
+                    <span class="button">
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="m3 8 3 3 7-7" />
+                      </svg>
+                      <span data-i18n="no"></span>
+                    </span>
+                  </label>
+                </fieldset>
+                <p
+                  id="metrics-hint"
+                  class="field-help"
+                  data-i18n="metrics.choose"
+                ></p>
+              </div>
+            </section>
+            <p id="complete-status" class="field-help" role="status" hidden></p>
+            <p id="shutdown-error" class="field-error" role="alert" hidden></p>
+          </section>
+        </div>
+        <div id="failed" class="split-body" hidden>
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="notice-main">
+            <h1 id="failed-title" tabindex="-1" data-i18n="failed.title"></h1>
+            <p id="failed-message" class="lead-message"></p>
+            <p id="failed-disk" class="notice notice-info"></p>
+            <p id="failed-help" class="intro"></p>
+            <p id="failed-error" class="field-error" role="alert" hidden></p>
+            <details class="logs">
+              <summary data-i18n="progress.details"></summary>
+              <pre
+                id="failed-log"
+                class="log-view"
+                tabindex="0"
+                role="log"
+                aria-live="off"
+                data-label="progress.details"
+              ></pre>
+              <button
+                class="text-button"
+                data-action="copy-log"
+                data-i18n="log.copy"
+              ></button>
+            </details>
+          </section>
+        </div>
+        <div id="blocked" class="split-body" hidden>
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="notice-main">
+            <h1 id="blocked-title" tabindex="-1" data-i18n="blocked.title"></h1>
+            <p class="intro" data-i18n="blocked.intro"></p>
+            <ul id="blockers" class="notices"></ul>
+            <p class="device-line" data-value="device"></p>
+          </section>
+        </div>
+        <div id="notice" class="split-body" hidden>
+          <aside class="brand-panel"><img data-asset="logo" alt="" /></aside>
+          <section class="notice-main">
+            <h1 id="notice-title" tabindex="-1"></h1>
+            <p id="notice-body" class="lead-message"></p>
+            <div>
+              <button
+                id="notice-action"
+                class="button primary"
+                data-action="notice"
+                hidden
+              ></button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer class="window-footer">
+        <div class="footer-tools">
+          <select
+            id="language"
+            class="language-select"
+            data-label="language"
+          ></select>
+          <button
+            id="accessibility"
+            class="accessibility-button"
+            aria-haspopup="dialog"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="4" r="2" />
+              <path d="m4 8 8 2 8-2M12 10v5m-4 6 4-6 4 6" />
+            </svg>
+            <span data-i18n="accessibility.title"></span>
+          </button>
+        </div>
+        <div class="footer-actions">
+          <button
+            class="button"
+            data-action="back"
+            data-i18n="back"
+            hidden
+          ></button>
+          <button class="button" data-action="secondary" hidden></button>
+          <button
+            class="button primary"
+            data-action="next"
+            data-i18n="next"
+          ></button>
+        </div>
+      </footer>
+    </main>
+    <p id="startup-error" class="startup-error" role="alert" hidden></p>
+    <noscript>This installer needs JavaScript enabled.</noscript>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-body">
+        <h2 id="dialog-title" tabindex="-1" autofocus></h2>
+        <div id="dialog-content"></div>
+      </div>
+      <form method="dialog">
+        <button class="button primary" data-i18n="close"></button>
+      </form>
+    </dialog>
+    <dialog id="accessibility-dialog" aria-labelledby="accessibility-title">
+      <div class="dialog-body">
+        <h2
+          id="accessibility-title"
+          tabindex="-1"
+          autofocus
+          data-i18n="accessibility.title"
+        ></h2>
+        <div class="accessibility-settings">
+          <label for="interface-size" data-i18n="accessibility.size"></label>
+          <select id="interface-size" data-preference="scale">
+            <option value="1">100%</option>
+            <option value="1.25">125%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
+          </select>
+          <label for="contrast" data-i18n="accessibility.contrast"></label>
+          <select id="contrast" data-preference="contrast">
+            <option value="system" data-i18n="accessibility.system"></option>
+            <option
+              value="standard"
+              data-i18n="accessibility.standard"
+            ></option>
+            <option value="high" data-i18n="accessibility.high"></option>
+          </select>
+          <label for="text-spacing" data-i18n="accessibility.spacing"></label>
+          <select id="text-spacing" data-preference="spacing">
+            <option
+              value="standard"
+              data-i18n="accessibility.standard"
+            ></option>
+            <option
+              value="spacious"
+              data-i18n="accessibility.spacious"
+            ></option>
+          </select>
+          <label for="font" data-i18n="accessibility.font"></label>
+          <select id="font" data-preference="font">
+            <option value="default" data-i18n="accessibility.default"></option>
+            <option value="atkinson-hyperlegible-next">
+              Atkinson Hyperlegible Next
+            </option>
+            <option value="opendyslexic">OpenDyslexic</option>
+          </select>
+        </div>
+      </div>
+      <form method="dialog">
+        <button
+          id="accessibility-reset"
+          type="button"
+          class="button"
+          data-i18n="accessibility.reset"
+        ></button>
+        <button class="button primary" data-i18n="close"></button>
+      </form>
+    </dialog>
+    <template id="option">
+      <label class="option">
+        <input type="radio" />
+        <span>
+          <strong class="option-name"></strong>
+          <small class="option-note"></small>
+        </span>
+      </label>
+    </template>
+    <template id="partition">
+      <button class="disk-region">
+        <span class="region-name"></span>
+        <small class="region-size"></small>
+        <span class="tooltip" role="tooltip"></span>
+      </button>
+    </template>
+  </body>
 </html>
