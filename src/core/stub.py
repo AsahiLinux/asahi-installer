@@ -1,17 +1,20 @@
-# SPDX-License-Identifier: MIT
-import os, os.path, plistlib, shutil, sys, stat, subprocess, urlcache, zipfile, logging, json, tempfile
-import osenum
-from asahi_firmware.wifi import WiFiFWCollection
-from asahi_firmware.bluetooth import BluetoothFWCollection
-from asahi_firmware.multitouch import MultitouchFWCollection
-from asahi_firmware.kernel import KernelFWCollection
-from asahi_firmware.isp import ISPFWCollection
-from asahi_firmware.als import AlsFWCollection, FACTORY_DIR
-from util import *
+# SPDX-License-Identifier: GPL-2.0-or-later
+import os, os.path, plistlib, shutil, sys, stat, subprocess, zipfile, logging, json, tempfile
+
+from . import osenum
+from . import urlcache
+
+from .asahi_firmware.wifi import WiFiFWCollection
+from .asahi_firmware.bluetooth import BluetoothFWCollection
+from .asahi_firmware.multitouch import MultitouchFWCollection
+from .asahi_firmware.kernel import KernelFWCollection
+from .asahi_firmware.isp import ISPFWCollection
+from .asahi_firmware.als import AlsFWCollection, FACTORY_DIR
+from .util import *
 
 class StubInstaller(PackageInstaller):
-    def __init__(self, sysinfo, dutil, osinfo):
-        super().__init__()
+    def __init__(self, sysinfo, dutil, osinfo, progress_cb=None):
+        super().__init__(progress_cb)
         self.dutil = dutil
         self.sysinfo = sysinfo
         self.osinfo = osinfo
@@ -38,15 +41,13 @@ class StubInstaller(PackageInstaller):
             logging.info(f"IPSW URL: {url}")
 
         if url.startswith("http"):
-            p_progress("Downloading macOS OS package info...")
-            self.ucache = urlcache.URLCache(url)
+            user_log.info("Downloading macOS OS package info...", extra={"op": "op.load_ipsw"})
+            self.ucache = urlcache.URLCache(url, self.progress_cb)
             self.pkg = zipfile.ZipFile(self.ucache)
         else:
-            p_progress("Loading macOS OS package info...")
+            user_log.info("Loading macOS OS package info...", extra={"op": "op.load_ipsw"})
             self.pkg = zipfile.ZipFile(open(url, "rb"))
-        self.flush_progress()
         logging.info(f"OS package opened")
-        print()
 
     def prepare_volume(self, part):
         logging.info(f"StubInstaller.prepare_volume({part.name=!r})")
@@ -56,7 +57,7 @@ class StubInstaller(PackageInstaller):
 
         ctref = self.part.container["ContainerReference"]
 
-        p_progress("Preparing target volumes...")
+        user_log.info("Preparing target volumes...", extra={"op": "op.prepare_volumes"})
 
         for volume in self.part.container["Volumes"]:
             roles = tuple(volume["Roles"])
@@ -103,7 +104,7 @@ class StubInstaller(PackageInstaller):
 
         logging.info(f"StubInstaller.check_volume({self.part.name=!r})")
 
-        p_progress("Checking volumes...")
+        user_log.info("Checking volumes...", extra={"op": "op.check_volumes"})
         os = self.osinfo.collect_part(self.part)
 
         if len(os) != 1:
@@ -217,7 +218,6 @@ class StubInstaller(PackageInstaller):
 
         manifest = plistlib.load(self.open("BuildManifest.plist"))
         self.bootcaches = plistlib.load(self.open("usr/standalone/bootcaches.plist"))
-        self.flush_progress()
 
         if self.is_ota:
             self.variant = "macOS Customer Software Update"
@@ -250,7 +250,7 @@ class StubInstaller(PackageInstaller):
         logging.info(f"VGID: {self.osi.vgid}")
         logging.info(f"OS info: {self.osi}")
 
-        p_progress("Beginning stub OS install...")
+        user_log.info("Beginning stub OS install...", extra={"op": "op.install_stub"})
         identity = self.load_identity()
         sysver = plistlib.load(self.open("SystemVersion.plist"))
 
@@ -266,60 +266,39 @@ class StubInstaller(PackageInstaller):
             }
         })
 
-        p_progress("Setting up System volume...")
+        user_log.info("Setting up System volume...", extra={"op": "op.stub_system"})
         logging.info("Setting up System volume")
 
-        self.extract("usr/standalone/bootcaches.plist", self.osi.system)
-        shutil.copy("logo.icns", self.icon_path)
+        system_files = ("usr/standalone/bootcaches.plist", "PlatformSupport.plist")
+        with self.progress_scope(self.progress_size(paths=system_files)):
+            self.extract("usr/standalone/bootcaches.plist", self.osi.system)
+            shutil.copy("logo.icns", self.icon_path)
 
-        cs = os.path.join(self.osi.system, "System/Library/CoreServices")
-        os.makedirs(cs, exist_ok=True)
-        sysver["ProductUserVisibleVersion"] += " (stub)"
-        self.extract("PlatformSupport.plist", cs)
-        self.flush_progress()
+            cs = os.path.join(self.osi.system, "System/Library/CoreServices")
+            os.makedirs(cs, exist_ok=True)
+            sysver["ProductUserVisibleVersion"] += " (stub)"
+            self.extract("PlatformSupport.plist", cs)
 
-        # Make the icon work
-        try:
-            logging.info(f"xattr -wx com.apple.FinderInfo .... {self.osi.system}")
-            subprocess.run(["xattr", "-wx", "com.apple.FinderInfo",
-                           "0000000000000000040000000000000000000000000000000000000000000000",
-                           self.osi.system], check=True)
-        except:
-            p_error("Failed to apply extended attributes, logo will not work.")
+            # Make the icon work
+            try:
+                logging.info(f"xattr -wx com.apple.FinderInfo .... {self.osi.system}")
+                subprocess.run(["xattr", "-wx", "com.apple.FinderInfo",
+                               "0000000000000000040000000000000000000000000000000000000000000000",
+                               self.osi.system], check=True)
+            except:
+                user_log.error("Failed to apply extended attributes, logo will not work.")
 
-        fsctl_set_bootable(self.osi.system, True)
+            self.osi.set_volbootable(True)
 
-        p_progress("Setting up Data volume...")
+        user_log.info("Setting up Data volume...", extra={"op": "op.stub_data"})
         logging.info("Setting up Data volume")
 
         os.makedirs(os.path.join(self.osi.data, "private/var/db/dslocal"), exist_ok=True)
 
-        p_progress("Setting up Preboot volume...")
+        user_log.info("Setting up Preboot volume...", extra={"op": "op.stub_preboot"})
         logging.info("Setting up Preboot volume")
 
-        os.makedirs(self.pb_vgid, exist_ok=True)
-
-        bless2 = self.bootcaches["bless2"]
-
-        restore_bundle = os.path.join(self.pb_vgid, bless2["RestoreBundlePath"])
-        os.makedirs(restore_bundle, exist_ok=True)
-        restore_manifest = os.path.join(restore_bundle, "BuildManifest.plist")
-        with open(restore_manifest, "wb") as fd:
-            plistlib.dump(self.manifest, fd)
-        self.copy_idata.append((restore_manifest, "BuildManifest.plist"))
-        self.extract("SystemVersion.plist", restore_bundle)
-        self.extract("RestoreVersion.plist", restore_bundle)
-        self.copy_idata.append((os.path.join(restore_bundle, "RestoreVersion.plist"),
-                                "RestoreVersion.plist"))
-        self.extract("usr/standalone/bootcaches.plist", restore_bundle)
-
-        self.extract_tree("BootabilityBundle/Restore/Bootability",
-                          os.path.join(restore_bundle, "Bootability"))
-        self.extract_file("BootabilityBundle/Restore/Firmware/Bootability.dmg.trustcache",
-                          os.path.join(restore_bundle, "Bootability/Bootability.trustcache"))
-
-        self.extract_tree(f"Firmware/Manifests/restore/{self.variant}/", restore_bundle)
-
+        preboot_manifest_paths = []
         copied = set()
         for key, val in identity["Manifest"].items():
             if key in ("BaseSystem", "OS", "Ap,SystemVolumeCanonicalMetadata",
@@ -330,24 +309,62 @@ class StubInstaller(PackageInstaller):
             path = val["Info"]["Path"]
             if path in copied:
                 continue
-            self.extract(path, restore_bundle)
-            if path.startswith("kernelcache."):
-                name = os.path.basename(path)
-                self.copy_idata.append((os.path.join(restore_bundle, name), name))
             copied.add(path)
+            preboot_manifest_paths.append(path)
 
-        self.flush_progress()
+        preboot_trees = (
+            "BootabilityBundle/Restore/Bootability",
+            f"Firmware/Manifests/restore/{self.variant}/",
+        )
+        preboot_files = (
+            "SystemVersion.plist",
+            "RestoreVersion.plist",
+            "usr/standalone/bootcaches.plist",
+            "BootabilityBundle/Restore/Firmware/Bootability.dmg.trustcache",
+            *preboot_manifest_paths,
+        )
+        preboot_size = self.progress_size(paths=preboot_files, trees=preboot_trees)
 
-        self.copy_admin_users(cur_os)
+        with self.progress_scope(preboot_size):
+            os.makedirs(self.pb_vgid, exist_ok=True)
 
-        # This is a workaround for some screwiness in the macOS <12.0 bootability
-        # code, which ends up putting the apticket in the wrong volume...
-        sys_restore_bundle = os.path.join(self.osi.system, bless2["RestoreBundlePath"])
-        if os.path.lexists(sys_restore_bundle):
-            os.unlink(sys_restore_bundle)
-        os.symlink(restore_bundle, sys_restore_bundle)
+            bless2 = self.bootcaches["bless2"]
 
-        p_progress("Setting up Recovery volume...")
+            restore_bundle = os.path.join(self.pb_vgid, bless2["RestoreBundlePath"])
+            os.makedirs(restore_bundle, exist_ok=True)
+            restore_manifest = os.path.join(restore_bundle, "BuildManifest.plist")
+            with open(restore_manifest, "wb") as fd:
+                plistlib.dump(self.manifest, fd)
+            self.copy_idata.append((restore_manifest, "BuildManifest.plist"))
+            self.extract("SystemVersion.plist", restore_bundle)
+            self.extract("RestoreVersion.plist", restore_bundle)
+            self.copy_idata.append((os.path.join(restore_bundle, "RestoreVersion.plist"),
+                                    "RestoreVersion.plist"))
+            self.extract("usr/standalone/bootcaches.plist", restore_bundle)
+
+            self.extract_tree("BootabilityBundle/Restore/Bootability",
+                              os.path.join(restore_bundle, "Bootability"))
+            self.extract_file("BootabilityBundle/Restore/Firmware/Bootability.dmg.trustcache",
+                              os.path.join(restore_bundle, "Bootability/Bootability.trustcache"))
+
+            self.extract_tree(f"Firmware/Manifests/restore/{self.variant}/", restore_bundle)
+
+            for path in preboot_manifest_paths:
+                self.extract(path, restore_bundle)
+                if path.startswith("kernelcache."):
+                    name = os.path.basename(path)
+                    self.copy_idata.append((os.path.join(restore_bundle, name), name))
+
+            self.copy_admin_users(cur_os)
+
+            # This is a workaround for some screwiness in the macOS <12.0 bootability
+            # code, which ends up putting the apticket in the wrong volume...
+            sys_restore_bundle = os.path.join(self.osi.system, bless2["RestoreBundlePath"])
+            if os.path.lexists(sys_restore_bundle):
+                os.unlink(sys_restore_bundle)
+            os.symlink(restore_bundle, sys_restore_bundle)
+
+        user_log.info("Setting up Recovery volume...", extra={"op": "op.stub_recovery"})
         logging.info("Setting up Recovery volume")
 
         rec_vgid = os.path.join(self.osi.recovery, self.osi.vgid)
@@ -363,9 +380,8 @@ class StubInstaller(PackageInstaller):
         else:
             self.copy_compress(identity["Manifest"]["BaseSystem"]["Info"]["Path"],
                                os.path.join(basesystem_path, "arm64eBaseSystem.dmg"))
-        self.flush_progress()
 
-        p_progress("Wrapping up...")
+        user_log.info("Wrapping up...", extra={"op": "op.stub_finish"})
 
         logging.info("Writing SystemVersion.plist")
         with open(self.sv_path, "wb") as fd:
@@ -376,11 +392,11 @@ class StubInstaller(PackageInstaller):
             os.remove(self.sv_dis_path)
 
         logging.info("Copying Finish Installation.app")
-        shutil.copytree("step2/Finish Installation.app",
+        shutil.copytree(os.path.join(CORE_DIR, "step2/Finish Installation.app"),
                         os.path.join(self.osi.system, "Finish Installation.app"))
 
         logging.info("Writing step2.sh")
-        step2_sh = open("step2/step2.sh").read()
+        step2_sh = open(os.path.join(CORE_DIR, "step2/step2.sh")).read()
         step2_sh = step2_sh.replace("##DISTRO##", DISTRO)
         step2_sh = step2_sh.replace("##VGID##", self.osi.vgid)
         step2_sh = step2_sh.replace("##PREBOOT##", self.osi.preboot_vgid)
@@ -389,18 +405,15 @@ class StubInstaller(PackageInstaller):
         os.chmod(self.step2_sh, 0o755)
 
         logging.info("Copying .IAPhysicalMedia")
-        shutil.copy("step2/IAPhysicalMedia.plist", self.iapm_path)
+        shutil.copy(os.path.join(CORE_DIR, "step2/IAPhysicalMedia.plist"), self.iapm_path)
 
         if os.path.exists(self.iapm_dis_path):
             os.remove(self.iapm_dis_path)
-
-        print()
-        p_success("Stub OS installation complete.")
+        user_log.log(SUCCESS, "Stub OS installation complete.")
         logging.info("Stub OS installed")
-        print()
 
     def collect_firmware(self, pkg):
-        p_progress("Collecting firmware...")
+        user_log.info("Collecting firmware...", extra={"op": "op.collect_firmware"})
         logging.info("StubInstaller.collect_firmware()")
 
         logging.info("Collecting FUD firmware")
@@ -484,7 +497,7 @@ class StubInstaller(PackageInstaller):
         subprocess.run(["hdiutil", "detach", "-quiet", "recovery"])
 
     def collect_installer_data(self, path, merge_stub_info=False):
-        p_progress("Collecting installer data...")
+        user_log.info("Collecting installer data...", extra={"op": "op.collect_installer_data"})
         logging.info(f"Copying installer data to {path}")
 
         for src, name in self.copy_idata:

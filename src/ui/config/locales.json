@@ -1,0 +1,22 @@
+{
+  "defaultLocale": "en-AU",
+  "locales": {
+    "en-AU": {
+      "file": "locales/en-AU.json",
+      "dir": "ltr",
+      "selfName": "English (Australia)"
+    },
+    "id-ID": {
+      "file": "locales/id-ID.json",
+      "dir": "ltr",
+      "selfName": "Bahasa Indonesia"
+    },
+    "en-RTL": {
+      "file": "locales/en-AU.json",
+      "dir": "rtl",
+      "selfName": "English (RTL test)",
+      "formatLocale": "en-AU",
+      "hidden": true
+    }
+  }
+}
