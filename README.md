@@ -53,3 +53,5 @@ the GNU General Public License version 2 or later.
 
 This installer vendors [python-asn1](https://github.com/andrivet/python-asn1), which
 is distributed under the MIT licence.
+
+Vendored fonts for the GUI installer are available under the SIL Open Font License, Version 1.1.
