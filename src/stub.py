@@ -489,7 +489,7 @@ class StubInstaller(PackageInstaller):
 
         os.makedirs("fud_firmware", exist_ok=True)
         bless2 = self.bootcaches["bless2"]
-        restore_bundle = os.path.join(self.pb_vgid, bless2["RestoreBundlePath"])
+        restore_bundle = os.path.join(self.pb_vgid, bless2.get("RestoreBundlePath", "./Restore"))
         copied = set()
         kernel_path = None
         for identity in [self.identity]:
