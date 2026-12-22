@@ -7,6 +7,12 @@ def build(src, dest, vars):
     with open(src, "rb") as fd:
         m1n1_data = fd.read()
 
+    remainder_16k = (len(m1n1_data) + len(vars)) % 16384
+
+    # pad boot.bin size to a multiple of 16k
+    if remainder_16k:
+        vars += bytes(16384 - remainder_16k)
+
     with open(dest, "wb") as fd:
         fd.write(m1n1_data + vars)
 
